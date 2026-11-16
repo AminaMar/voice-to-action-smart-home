@@ -1,0 +1,7 @@
+faster-whisper
+sounddevice
+numpy
+soundfile
+python-dotenv
+requests
+av>=13,<17
