@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock Home Assistant</title>
+<style>
+  :root {
+    --bar: #03a9f4; --bg: #f4f4f4; --card: #ffffff; --text: #212121; --muted: #727272;
+    --line: #e6e6e6; --on: #ffc107; --onbg: #fff4d1; --heat: #ff7043; --heatbg: #ffe3da;
+    --fan: #03a9f4; --fanbg: #d9f1fd; --offbg: #ececec; --shadow: 0 1px 4px rgba(0,0,0,.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111111; --card: #1c1c1c; --text: #e1e1e1; --muted: #9b9b9b; --line: #2c2c2c;
+            --onbg: #4a3d12; --heatbg: #4a2a20; --fanbg: #12394d; --offbg: #2a2a2a; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+  header { background: var(--bar); color: #fff; height: 56px; display: flex; align-items: center;
+           padding: 0 16px; gap: 16px; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+  header .title { font-size: 20px; font-weight: 500; }
+  header .tag { margin-left: auto; font-size: 12px; background: rgba(255,255,255,.22);
+                padding: 4px 10px; border-radius: 12px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
+         grid-template-columns: 1fr 320px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .pill { background: var(--card); border-radius: 20px; padding: 8px 14px; box-shadow: var(--shadow);
+          font-size: 14px; color: var(--muted); }
+  .pill b { color: var(--text); font-size: 16px; margin-right: 4px; }
+  h2 { font-size: 15px; font-weight: 500; color: var(--muted); margin: 20px 4px 8px;
+       text-transform: uppercase; letter-spacing: .06em; }
+  h2:first-of-type { margin-top: 12px; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .card { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 14px;
+          display: flex; flex-direction: column; gap: 10px; cursor: pointer; user-select: none;
+          transition: transform .12s ease, box-shadow .2s ease; }
+  .card:hover { transform: translateY(-1px); }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .icon { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+          font-size: 22px; background: var(--offbg); filter: grayscale(1); opacity: .75;
+          transition: all .25s ease; flex: none; }
+  .card.on .icon { background: var(--onbg); filter: none; opacity: 1; box-shadow: 0 0 0 3px var(--onbg), 0 0 18px var(--on); }
+  .card.heat .icon { background: var(--heatbg); filter: none; opacity: 1; }
+  .card.fan.on .icon { background: var(--fanbg); box-shadow: none; animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .name { font-size: 15px; font-weight: 500; line-height: 1.2; }
+  .state { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .bar { height: 6px; background: var(--offbg); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--on); transition: width .35s ease; }
+  .card.flash { animation: flash .9s ease; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 3px var(--bar); } 100% { box-shadow: var(--shadow); } }
+  .log { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; position: sticky; top: 16px; }
+  .log h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+  .log ul { list-style: none; padding: 0; margin: 0; max-height: 70vh; overflow: auto; }
+  .log li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; display: flex; gap: 10px; }
+  .log li:first-child { border-top: 0; }
+  .log time { color: var(--muted); font-size: 12px; min-width: 56px; padding-top: 2px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .status { position: fixed; bottom: 12px; left: 12px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header><span class="title">Overview</span><span class="tag">MOCK · development only</span></header>
+<main>
+  <section>
+    <div class="summary" id="summary"></div>
+    <div id="rooms"></div>
+  </section>
+  <aside class="log"><h3>Logbook</h3><ul id="log"></ul></aside>
+</main>
+<div class="status" id="status">connecting…</div>
+<script>
+const ICON = { light: "💡", fan: "🌀", switch: "🔌", climate: "🌡️" };
+let last = {}, first = true;
+
+function stateText(e) {
+  if (e.domain === "climate") return `Heating · target ${e.attributes.temperature} °C`;
+  if (e.domain === "light" && e.state === "on") return `On · ${Math.round((e.attributes.brightness ?? 255) / 255 * 100)}%`;
+  return e.state === "on" ? "On" : "Off";
+}
+
+function card(e) {
+  const on = e.state !== "off";
+  const cls = ["card", e.domain, on ? (e.domain === "climate" ? "heat" : "on") : "off"].join(" ");
+  const pct = Math.round((e.attributes.brightness ?? 255) / 255 * 100);
+  const bar = e.domain === "light" ? `<div class="bar"><i style="width:${on ? pct : 0}%"></i></div>` : "";
+  return `<div class="${cls}" data-id="${e.entity_id}" title="${e.entity_id}">
+    <div class="row"><div class="icon">${ICON[e.domain] || "⚙️"}</div>
+    <div><div class="name">${e.attributes.friendly_name}</div><div class="state">${stateText(e)}</div></div></div>${bar}</div>`;
+}
+
+function render(data) {
+  const rooms = {};
+  data.entities.forEach(e => (rooms[e.room] = rooms[e.room] || []).push(e));
+  document.getElementById("rooms").innerHTML = Object.keys(rooms).sort().map(r =>
+    `<h2>${r}</h2><div class="grid">${rooms[r].map(card).join("")}</div>`).join("");
+  const lights = data.entities.filter(e => e.domain === "light");
+  const lightsOn = lights.filter(e => e.state === "on").length;
+  const active = data.entities.filter(e => e.state !== "off").length;
+  document.getElementById("summary").innerHTML =
+    `<div class="pill"><b>${lightsOn}/${lights.length}</b>lights on</div>` +
+    `<div class="pill"><b>${active}/${data.entities.length}</b>devices active</div>`;
+  document.getElementById("log").innerHTML = data.log.length
+    ? data.log.map(l => `<li><time>${l.time}</time><span>${l.text}</span></li>`).join("")
+    : `<div class="empty">No activity yet. Send a command or click a card.</div>`;
+  if (!first) data.entities.forEach(e => {
+    if (last[e.entity_id] !== e.state + JSON.stringify(e.attributes)) {
+      const el = document.querySelector(`[data-id="${e.entity_id}"]`);
+      if (el) el.classList.add("flash");
+    }
+  });
+  data.entities.forEach(e => last[e.entity_id] = e.state + JSON.stringify(e.attributes));
+  first = false;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/ui/state"); render(await r.json());
+    document.getElementById("status").textContent = "live · " + new Date().toLocaleTimeString();
+  } catch (err) { document.getElementById("status").textContent = "server not reachable"; }
+}
+document.addEventListener("click", async ev => {
+  const c = ev.target.closest(".card"); if (!c) return;
+  await fetch("/ui/toggle/" + c.dataset.id, { method: "POST" }); refresh();
+});
+refresh(); setInterval(refresh, 700);
+</script>
+</body>
+</html>
