@@ -8,13 +8,14 @@ def get_model(size="base"):
         _models[size] = WhisperModel(size, device="cpu", compute_type="int8")
     return _models[size]
 
-def transcribe(audio, size="base"):
+def transcribe(audio, size="base", language="en"):
     """audio: a file path or a float32 numpy array at 16 kHz.
+    language: "en", "fr", ... or None for automatic detection.
     Returns (text, seconds_taken). Model loading is not counted."""
     model = get_model(size)
     start = time.perf_counter()
     segments, _ = model.transcribe(
-        audio, language="en", vad_filter=True, beam_size=1)
+        audio, language=language, vad_filter=True, beam_size=1)
     text = " ".join(s.text.strip() for s in segments).strip()
     return text, time.perf_counter() - start
 
