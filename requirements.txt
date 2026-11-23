@@ -4,4 +4,5 @@ numpy
 soundfile
 python-dotenv
 requests
+pydantic
 av>=13,<17
