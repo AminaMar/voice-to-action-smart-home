@@ -20,6 +20,9 @@ Vocabulary (English and French):
 - bedroom = bedroom, chambre
 - kitchen = kitchen, cuisine
 - light = light, lamp, lumière, lampe
+- fan = fan, ventilateur
+- switch = switch, plug, prise
+- thermostat = thermostat
 
 Audience: The output is read by a program, not by a person.
 
