@@ -1,0 +1,22 @@
+[
+{"text": "Could you turn off the lamp in the bedroom?", "category": "complete", "expected": {"intent": "turn_off", "device": "light", "room": "bedroom", "value": null}},
+{"text": "Shut off the kitchen fan.", "category": "complete", "expected": {"intent": "turn_off", "device": "fan", "room": "kitchen", "value": null}},
+{"text": "Allume le ventilateur du salon, s'il te plaît.", "category": "complete", "expected": {"intent": "turn_on", "device": "fan", "room": "living_room", "value": null}},
+{"text": "Baisse la lumière de la chambre à 10 pour cent.", "category": "complete", "expected": {"intent": "set_brightness", "device": "light", "room": "bedroom", "value": 10}},
+{"text": "Set the living room lights to 90 percent.", "category": "complete", "expected": {"intent": "set_brightness", "device": "light", "room": "living_room", "value": 90}},
+{"text": "Turn on the switch in the living room.", "category": "complete", "expected": {"intent": "turn_on", "device": "switch", "room": "living_room", "value": null}},
+{"text": "Coupe la prise de la chambre.", "category": "complete", "expected": {"intent": "turn_off", "device": "switch", "room": "bedroom", "value": null}},
+{"text": "Turn off the kitchen thermostat.", "category": "complete", "expected": {"intent": "turn_off", "device": "thermostat", "room": "kitchen", "value": null}},
+{"text": "Allume la lampe de la cuisine.", "category": "complete", "expected": {"intent": "turn_on", "device": "light", "room": "kitchen", "value": null}},
+{"text": "Turn the fan on in the bedroom.", "category": "complete", "expected": {"intent": "turn_on", "device": "fan", "room": "bedroom", "value": null}},
+{"text": "Mets le thermostat à 21 degrés.", "category": "no_room", "expected": {"intent": "set_temperature", "device": "thermostat", "room": null, "value": 21}},
+{"text": "Make it 19 degrees with the thermostat.", "category": "no_room", "expected": {"intent": "set_temperature", "device": "thermostat", "room": null, "value": 19}},
+{"text": "Switch on the light.", "category": "no_room", "expected": {"intent": "turn_on", "device": "light", "room": null, "value": null}},
+{"text": "Éteins le ventilateur.", "category": "no_room", "expected": {"intent": "turn_off", "device": "fan", "room": null, "value": null}},
+{"text": "Tell me the news.", "category": "non_command", "expected": null},
+{"text": "Merci beaucoup.", "category": "non_command", "expected": null},
+{"text": "Set a timer for ten minutes.", "category": "non_command", "expected": null},
+{"text": "Allume la lumière de la salle de bain.", "category": "invalid", "expected": null},
+{"text": "Turn off the TV.", "category": "invalid", "expected": null},
+{"text": "Ouvre la porte du garage.", "category": "invalid", "expected": null}
+]
