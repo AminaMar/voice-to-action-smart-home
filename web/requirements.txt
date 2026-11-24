@@ -1,0 +1,2 @@
+# Extra dependency for the web dashboard (on top of the project's requirements.txt)
+flask>=3.0
