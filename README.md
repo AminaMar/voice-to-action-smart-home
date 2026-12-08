@@ -184,7 +184,7 @@ The model is chosen with the `MODEL` constant in `extractor.py` (`llama3.2:1b` b
 
 ---
 
-## 10. Speech recognition and Home Assistant integration (Person A)
+## 10. Speech recognition and Home Assistant integration
 
 This part handles the **beginning and final stages** of the voice-to-action pipeline: converting microphone audio into text and executing validated commands through the Home Assistant API.
 
