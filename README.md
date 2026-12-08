@@ -181,7 +181,163 @@ The model is chosen with the `MODEL` constant in `extractor.py` (`llama3.2:1b` b
 - The demo uses a mock Home Assistant server. The single-thermostat assumption removes the room requirement for the thermostat only.
 - Only three rooms and four device types are supported. Multiple commands in one sentence are not handled.
 
-## 10. Authors
+
+---
+
+## 10. Speech recognition and Home Assistant integration (Person A)
+
+This part handles the **beginning and final stages** of the voice-to-action pipeline: converting microphone audio into text and executing validated commands through the Home Assistant API.
+
+### 10.1 Speech-to-text: Faster-Whisper
+
+The speech recognition module captures the user's voice and converts it into text using Faster-Whisper.
+
+The implementation uses:
+
+| Component | Purpose |
+|---|---|
+| `sounddevice` | Records audio from the microphone |
+| `soundfile` | Saves and handles WAV audio |
+| `numpy` | Processes audio arrays |
+| `faster-whisper` | Converts speech into text |
+| `time` | Measures transcription latency |
+
+Audio is recorded at **16 kHz, mono**, and passed to the Whisper model for transcription.
+
+The module exposes:
+
+```python
+from stt.listen import listen
+
+text, seconds_taken = listen(seconds=5, model="base")
+```
+
+Three model sizes were compared:
+
+| Model | Transcription time |
+|---|---:|
+| Tiny | 0.87 s |
+| Base | 1.36 s |
+| Small | 2.77 s |
+
+These measurements exclude model loading time.
+
+The Base model offers a reasonable balance between speed and resource usage, while Small requires more processing time.
+
+### 10.2 Home Assistant API client
+
+The `ha/client.py` module is responsible for communicating with the Home Assistant server.
+
+It receives a validated command from the NLU module and:
+
+1. Identifies the requested device and room.
+2. Maps the device-room pair to its corresponding entity ID.
+3. Selects the appropriate Home Assistant service.
+4. Sends an HTTP request using the REST API.
+5. Returns a success or failure result.
+
+Example entity mapping:
+
+```python
+ENTITY_MAP = {
+    ("light", "kitchen"): "light.kitchen_lights",
+    ("light", "bedroom"): "light.bed_light",
+    ("fan", "living_room"): "fan.living_room_fan"
+}
+```
+
+The client uses:
+
+- `GET` requests to retrieve device states.
+- `POST` requests to execute device actions.
+- Bearer-token authentication for API communication.
+- HTTP status codes to identify successful or failed requests.
+
+The client also checks whether the requested device exists in the mapping and whether required values are provided before executing an action.
+
+### 10.3 Simulated Home Assistant server
+
+We initially planned to run Home Assistant using Docker Desktop and WSL2.
+
+However, WSL2 encountered virtualization-related issues on our Windows environment, preventing Docker from running correctly.
+
+To continue development and testing, we implemented:
+
+`ha/mock_server.py`
+
+This simulated server reproduces the Home Assistant REST API endpoints and provides six virtual smart-home devices.
+
+It runs locally at:
+
+```text
+http://localhost:8123
+```
+
+The Python API client works with the simulated server, allowing us to test device states and execute commands without requiring a real Home Assistant installation.
+
+The mock server is a testing substitute, not a real Home Assistant deployment.
+
+### 10.4 Running the modules
+
+Start the simulated Home Assistant server:
+
+```powershell
+python ha/mock_server.py
+```
+
+Test speech recognition:
+
+```powershell
+python -m stt.listen
+```
+
+Test the API client:
+
+```powershell
+python ha/client.py
+```
+
+Run the complete voice-to-action pipeline:
+
+```powershell
+python main.py --text "Turn off the kitchen light"
+```
+
+### 10.5 Complete system integration
+
+The complete system combines both contributions:
+
+```text
+Microphone
+    |
+    v
+Faster-Whisper 
+    |
+    v
+Recognized text
+    |
+    v
+Llama 3.2 + NLU 
+    |
+    v
+Parsing + Guardrails + Pydantic
+    |
+    v
+Validated command
+    |
+    v
+Home Assistant API Client
+    |
+    v
+Simulated Home Assistant Server
+    |
+    v
+Device action + execution status
+```
+
+The separation of responsibilities allows the speech recognition, language understanding, validation and device execution modules to be developed and tested independently.
+
+## 11. Authors
 
 - [AminaMar](https://github.com/AminaMar)
 - [labaninabila193-code](https://github.com/labaninabila193-code)
