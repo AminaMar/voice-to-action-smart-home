@@ -336,8 +336,28 @@ Device action + execution status
 ```
 
 The separation of responsibilities allows the speech recognition, language understanding, validation and device execution modules to be developed and tested independently.
+## 11. Project report notes 
 
-## 11. Authors
+### Scope
+This project adapts the task of Birkmose et al. (2025), "On-Device LLMs for Home Assistant" (WNUT 2025, https://aclanthology.org/2025.wnut-1.7/): a small language model running on CPU only turns a home request into a structured action. We do not repeat the paper's fine-tuning or quantization study. We use Llama 3.2 1B/3B through Ollama with a prompt, our own test sets (60 + 20 commands), and our guardrails as the proposed improvement. Our numbers are therefore not directly comparable with the paper's.
+
+### Where things are (course structure -> our files)
+| Course structure | Our file(s) |
+| --- | --- |
+| src/model.py | nlu/extractor.py, nlu/schema.py |
+| src/baseline_eval.py | tests/eval_nlu.py ("model alone" rows) |
+| src/amelioration.py | nlu/pipeline.py (room, device and value guardrails) |
+| configs/default.yaml | Settings are in the code: temperature 0 (no random seed needed), JSON mode, default model llama3.2:1b, Whisper size via --model |
+| notebooks/demo.ipynb | Not used. The live demo is `python web/app.py --model small` (http://127.0.0.1:5000) or `python main.py` |
+| results/metrics.csv | results/metrics.csv (tables of the report) |
+
+### Reproduce the tables
+    python -m tests.eval_nlu llama3.2:1b
+    python -m tests.eval_nlu llama3.2:3b
+    python -m tests.eval_nlu llama3.2:3b tests/nlu_dataset_new.json
+    python -m stt.transcribe
+
+## 12. Authors
 
 - [AminaMar](https://github.com/AminaMar)
 - [labaninabila193-code](https://github.com/labaninabila193-code)
