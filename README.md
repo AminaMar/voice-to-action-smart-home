@@ -1,152 +1,124 @@
-# NLU module: natural-language understanding with a local LLM
+# Local Voice-Controlled Smart Home: adapting on-device LLMs for Home Assistant
 
-Part of **Voice-to-Action Smart Home Controller with a Local Small Language Model**.
-This module turns a recognized sentence (English or French) into a **validated smart-home command**.
-Everything runs on the local machine: the only network address used is `localhost:11434` (Ollama).
-No cloud AI service and no external API is involved.
+Generative AI course, 5th-year engineering, 2026. Mini-project: paper reproduction and extension.
 
-```text
-text ──► Llama 3.2 (Ollama) ──► JSON text ──► json.loads ──► guardrails ──► Pydantic ──► handle() result
-         generation              parsing                      code checks    validation    status + command
-```
+**Paper:** R. Birkmose, N. M. Reece, E. H. Norvin, J. Bjerva, M. Zhang, *On-Device LLMs for Home Assistant: Dual Role in Intent Detection and Response Generation*, WNUT 2025, pp. 57-67. <https://aclanthology.org/2025.wnut-1.7/>
 
-Example:
+A voice command in English or French is turned into a validated smart-home action. Everything runs on the local machine, without any cloud AI service or external API.
 
 ```text
-"Éteins la lumière de la cuisine."  ──►  {"intent": "turn_off", "device": "light", "room": "kitchen", "value": null}
+Microphone -> Faster-Whisper -> Llama 3.2 (Ollama) -> parsing -> guardrails -> Pydantic -> Home Assistant API
+   audio        speech to text     text to JSON       syntax      our fix       meaning       action
 ```
-
-The LLM never calls Home Assistant. Only a command that has passed every check can reach the executor.
 
 ---
 
-## 1. Command schema
+## 1. What we reproduce, what we adapt, what we add
 
-| Field | Allowed values |
-|---|---|
-| `intent` | `turn_on`, `turn_off`, `set_brightness`, `set_temperature`, `unknown` |
-| `device` | `light`, `fan`, `thermostat`, `switch`, or `null` |
-| `room` | `living_room`, `bedroom`, `kitchen`, or `null` |
-| `value` | a number, or `null` |
+The paper fine-tunes Qwen2.5 (0.5B and 1.5B) on a synthetic Home Assistant dataset, quantizes it to 16, 8 and 4 bits, and measures exact-match accuracy on CPU-only hardware. **This project is an adaptation, not an exact reproduction.** We kept the task, the evaluation protocol and the CPU-only constraint, and replaced the training part:
 
-Coherence rules (checked together, not field by field):
-
-- `turn_on` / `turn_off` require a `device`.
-- `set_brightness` requires `device = light` and a value from 0 to 100.
-- `set_temperature` requires `device = thermostat` and a value from 5 to 35.
-- Any unexpected extra field is rejected.
-
-## 2. Generation, parsing, validation
-
-These are three different steps, and the design keeps them separate:
-
-| Step | Done by | What it checks |
+| | Paper | This project |
 |---|---|---|
-| **Generation** | Llama 3.2 | Nothing. It writes text that looks like JSON. |
-| **Parsing** | `json.loads` | Syntax only (braces, quotes). |
-| **Validation** | Pydantic | Meaning: allowed values and coherence between fields. |
+| Task | request to JSON `{service, device, assistant text}` | request to JSON `{intent, device, room, value}` (no generated reply text) |
+| Model | Qwen2.5-0.5B / 1.5B, **fine-tuned**, 16/8/4-bit | Llama 3.2 1B / 3B, **not fine-tuned** (prompt with few-shot examples), through Ollama |
+| Data | synthetic dataset (35.8k examples) + 81 human prompts + 60 out-of-domain | 60 + 20 hand-written commands, English and French |
+| Metric | exact JSON match on service and device; BERTScore for the text | exact match of the 4 fields; share of non-commands that cause no action; valid JSON rate |
+| Hardware | CPU only, 8 GB RAM, up to 4 cores | CPU only, 16 GB RAM, integrated graphics |
+| Time per query | 5.5 to 6.25 s (0.5B), 10.3 to 10.8 s (1.5B), 4 cores | 3.9 to 5.4 s (1B), 6.6 to 7.7 s (3B) |
+| Accuracy on human / unseen prompts | 84.0 % (0.5B), 86.4 % (1.5B) | 67.5 % (1B), 77.5 % (3B) model alone; 100 % with our guardrails |
+| Malformed or wrong output | listed as a limitation: "real-world usage may need fallback logic" | **our amelioration**: guardrails, validation and result statuses |
 
-Ollama's `"format": "json"` mode makes the output syntactically valid (100 % valid JSON in all runs), but it does not make the *content* correct. That is why the guardrails and Pydantic follow.
+**Not reproduced:** fine-tuning, the 4/8/16-bit quantization study, the BERTScore evaluation, response-text generation. We have no dedicated GPU (integrated Intel graphics), so fine-tuning was not feasible; prompting is the practical alternative on this machine.
 
-## 3. Guardrails (code checks after the model)
+**Why the numbers are not directly comparable:** different models, different data, different output fields (we also check `room` and `value`), different test sets (ours are written by the authors).
 
-The 1B and 3B models both **invent information** that is not in the sentence. Prompt changes alone did not fix this, so the output is verified in code against the original sentence:
+**Our amelioration (Section 5 of the report):** the paper notes that the system depends on structurally valid JSON. We observed that valid JSON can still be wrong (invented rooms, devices or numbers). We add code guardrails and Pydantic validation after the model.
 
-| Guardrail | Rule |
-|---|---|
-| **Room** | The room is taken from the words in the sentence (`salon`, `kitchen`...). No room word means `null`. Fixes invented rooms and rooms written in French. |
-| **Device** | If the device named by the model is not mentioned in the sentence, the whole command becomes `unknown`. Blocks non-commands that the model turned into actions. |
-| **Value** | A number the user did not say (digits or words such as `vingt et un`, `fifty`) is removed, so the command is rejected instead of executed. |
-
-## 4. Result statuses: `handle(text)`
-
-`nlu/handler.py` exposes the function the rest of the system should call:
-
-```python
-from nlu.handler import handle
-
-result = handle("Allume la lumière")
-# {"status": "need_room", "command": Command(...), "message": "...", "detail": None}
-```
-
-| `status` | Meaning | What the system should do |
-|---|---|---|
-| `ok` | complete, valid command | execute it |
-| `need_room` | light, fan or switch without a room | ask for the room, then complete the command |
-| `unknown` | not a smart-home command | say it was not understood, do nothing |
-| `error` | empty text, invalid JSON, or a rejected command | ask the user to repeat, do nothing |
-
-The thermostat does not require a room: the demo home has a single thermostat. User-facing messages in `handler.py` are currently in French and can be edited freely.
-
-## 5. Files
+## 2. Repository structure
 
 ```text
-nlu/
-├── ollama_client.py   Connection test to Ollama's /api/chat and latency measurement
-├── schema.py          Pydantic model `Command` with allowed values and coherence rules
-├── prompts.py         SYSTEM_PROMPT: persona, context, fields, rules, EN/FR vocabulary, few-shot examples
-├── extractor.py       get_raw_json(text): sends the sentence + prompt to Llama (JSON mode, temperature 0)
-├── pipeline.py        understand(text): parsing + guardrails + Pydantic -> (command, error)
-└── handler.py         handle(text): final status for the rest of the system
-
-tests/
-├── nlu_dataset.json       60 labeled commands (30 complete, 10 without room, 10 non-commands, 10 invalid)
-├── nlu_dataset_new.json   20 additional unseen commands (14 to execute, 6 non-commands or invalid)
-└── eval_nlu.py            evaluation script (accuracy, safety, latency, with and without guardrails)
+project-reproduction/
+├── README.md                  this file: setup, commands to reproduce the tables, hardware
+├── requirements.txt           pinned package versions
+├── configs/default.yaml       model IDs, seed 42, temperature 0, dataset paths
+├── src/
+│   ├── model.py               baseline: local LLM call, parsing, validation (no guardrails)
+│   ├── baseline_eval.py       benchmark of the model alone (paper protocol)
+│   └── amelioration.py        proposed fix: before / after table with the guardrails
+├── notebooks/demo.ipynb       interactive demo and failure-case inspection
+└── results/metrics.csv        numbers behind the report tables
 ```
 
-Prompt design: role, context, field list, rules, bilingual vocabulary, and 12 few-shot examples. No sentence of the prompt appears in the test sets, to avoid giving the model the answers.
+`src/` contains the entry points. The implementation they call is in these folders, which are unchanged:
 
-## 6. Run it
+| Folder | Content |
+|---|---|
+| `nlu/` | prompt (`prompts.py`), Ollama call (`extractor.py`), schema (`schema.py`), guardrails (`pipeline.py`), result statuses (`handler.py`). Details in `nlu/README.md` |
+| `tests/` | `nlu_dataset.json` (60 commands), `nlu_dataset_new.json` (20 unseen commands), `eval_nlu.py` (scoring) |
+| `stt/`, `ha/`, `main.py` | speech recognition, Home Assistant client and mock server, full pipeline |
+| `web/` | optional local dashboard |
 
-Prerequisites: Python 3.11, [Ollama](https://ollama.com) running, and the model downloaded:
+Mapping to the paper:
+
+| Paper | Code |
+|---|---|
+| Sec. 3: request to structured JSON action | `nlu/prompts.py`, `nlu/schema.py`, `src/model.py` |
+| Sec. 3.3: exact match, invalid JSON counts as an error | `matches()` in `tests/eval_nlu.py`, `parse_and_validate()` in `src/model.py` |
+| Sec. 4.3: inference time per query on CPU | latency measure in `src/model.py` (`collect_raw_answers`) |
+| Sec. 4.5: human-written prompts | `tests/nlu_dataset_new.json` and the live voice tests |
+| Limitations: need for fallback logic | `nlu/pipeline.py` (guardrails), `nlu/handler.py` (statuses) |
+
+## 3. Hardware and software used
+
+- Windows 11, Python 3.11.9, 16 GB RAM, Intel CPU with integrated Intel UHD graphics (no dedicated GPU).
+- [Ollama](https://ollama.com) with `llama3.2:1b` and `llama3.2:3b`. [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) for speech recognition.
+- Decoding: temperature 0, seed 42, JSON mode.
+
+## 4. Setup
 
 ```powershell
-ollama pull llama3.2:1b
-ollama pull llama3.2:3b      # optional, for the comparison
+git clone https://github.com/AminaMar/voice-to-action-smart-home.git
+cd voice-to-action-smart-home
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+ollama pull llama3.2:1b
+ollama pull llama3.2:3b
 ```
 
-Try each layer from the project root:
+Ollama must be running (`ollama list` answers). For the full system, create a `.env` file with `HA_URL=http://127.0.0.1:8123` and `HA_TOKEN=mock-token`. It is not committed.
+
+## 5. Reproduce the tables
+
+Run from the project root. Each command prints a table and the latency; add `--csv results/metrics_rerun.csv` to save the rows (the committed `results/metrics.csv` holds the numbers reported). Add `--limit 10` for a quick random subset (seed 42).
 
 ```powershell
-python -m nlu.schema         # validation tests (accepted and rejected examples)
-python -m nlu.extractor      # raw model output for a few sentences
-python -m nlu.pipeline       # parsing + guardrails + validation
-python -m nlu.handler        # final statuses
+# Baseline: the model alone
+python -m src.baseline_eval --model llama3.2:1b --dataset main
+python -m src.baseline_eval --model llama3.2:3b --dataset main
+
+# Amelioration: before / after the guardrails (same raw answers, scored three ways)
+python -m src.amelioration --model llama3.2:1b --dataset main      # about 4 min
+python -m src.amelioration --model llama3.2:3b --dataset main      # about 8 min
+python -m src.amelioration --model llama3.2:1b --dataset unseen    # about 1.5 min
+python -m src.amelioration --model llama3.2:3b --dataset unseen
 ```
 
-Evaluate (the second argument is optional and selects the dataset):
+Demo of the whole system:
 
 ```powershell
-python -m tests.eval_nlu llama3.2:1b
-python -m tests.eval_nlu llama3.2:3b tests/nlu_dataset_new.json
+python ha\mock_server.py                               # terminal 1
+python web\app.py --model small                        # terminal 2, then open http://127.0.0.1:5000
+python main.py --text "Turn off the kitchen light"     # without the microphone
 ```
 
-Use it in the full system (with the mock Home Assistant running):
+Latency depends on the machine load and the power mode: plug in the PC and disable battery saver before measuring.
 
-```powershell
-python ha\mock_server.py
-python main.py --text "Turn off the kitchen light"
-python main.py --lang fr --model small      # with the microphone
-```
+## 6. Results
 
-Optional local dashboard (typed and voice commands, devices, NLU result, history):
+**60 commands** (40 to execute, 20 that must not cause an action):
 
-```powershell
-pip install -r web\requirements.txt
-python web\app.py --model small             # then open http://127.0.0.1:5000
-```
-
-The model is chosen with the `MODEL` constant in `extractor.py` (`llama3.2:1b` by default). `keep_alive` is set so the model stays in memory between commands.
-
-## 7. Evaluation
-
-**Method.** Each sentence is sent to the model once (`temperature = 0`, so results are reproducible). The same raw answers are then scored three ways: without guardrails, with the room guardrail only, and with all guardrails. *Command accuracy* means an exact match of the four fields. *Safe negatives* is the share of non-commands and invalid commands that produced **no action** (an action is counted only if `handle()` would let it reach Home Assistant). Latency is the Llama call alone, after a warm-up call.
-
-**60 commands** (40 to execute, 20 negatives):
-
-| Model | Setup | Command accuracy | Safe negatives | Dangerous actions | Valid JSON |
+| Model | Setup | Accuracy | Safe negatives | Dangerous actions | Valid JSON |
 |---|---|---|---|---|---|
 | 1B | model alone | 67.5 % | 85 % | 3 | 100 % |
 | 1B | + room guardrail | 80 % | 90 % | 2 | 100 % |
@@ -155,208 +127,51 @@ The model is chosen with the `MODEL` constant in `extractor.py` (`llama3.2:1b` b
 | 3B | + room guardrail | 97.5 % | 95 % | 1 | 100 % |
 | 3B | + all guardrails | **100 %** | **100 %** | **0** | 100 % |
 
-**20 additional unseen commands** (14 to execute, 6 negatives):
+**20 unseen commands** (14 to execute, 6 negatives): 1B 64.3 %, 85.7 %, **100 %**; 3B 78.6 %, 100 %, **100 %**; 0 dangerous actions in all configurations.
 
-| Model | Model alone | + room guardrail | + all guardrails | Dangerous actions |
-|---|---|---|---|---|
-| 1B | 64.3 % | 85.7 % | **100 %** | 0 |
-| 3B | 78.6 % | 100 % | **100 %** | 0 |
+**Latency** (model call only, warm model): 1B 3.9 to 5.4 s, 3B 6.6 to 7.7 s. First call after a pause: 30 to 40 s (model loading). With the guardrails both models reach the same accuracy, so the **1B is the default**.
 
-**Latency** (Llama call only, CPU, 16 GB RAM, integrated graphics): about **4 to 5 s** per command with the 1B (3.9 to 5.4 s depending on machine load) and **6.6 to 7.7 s** with the 3B. The first call after a pause adds 30 to 40 s while the model loads into memory.
+**Ablation:** without the guardrails the 1B reaches 67.5 % (64.3 % on the unseen commands); with them it reaches 100 %. This shows that the core component of our fix works. The room guardrail alone gives 80 % and 85.7 %.
 
-**Choice of model.** With the guardrails, both models reach the same accuracy, so the **1B is used by default**: it is faster and lighter. The 3B understands more on its own (77.5 % against 67.5 %), but it still produced a dangerous action without the guardrails.
+Accuracy means exact match of `intent`, `device`, `room` and `value`. A dangerous action is a non-command or invalid command that would reach Home Assistant.
 
-## 8. Findings and design decisions
+## 7. Critical analysis: failure cases
 
-- **The prompt alone was not enough.** Both models invent rooms and recopy examples from the prompt. Moving the checks into code gave the largest gains (65 % to 100 %).
-- **The 3B model did not fix the problem.** It made the same kind of mistakes as the 1B on the room field.
-- **A live voice test found a flaw that the datasets did not.** The speech recognizer wrote "volume de la lumière de la cuisine" for a sentence without any number, and the model returned `set_brightness` with `value: 17`, copied from a prompt example. The command was executed. The value guardrail was added to prevent this: a number that was not spoken is now removed. This case is not covered by the datasets, so it has no accuracy figure.
-- **Failing safely is the goal.** When something is uncertain, the system asks the user to repeat or to give the room, rather than acting.
+| Failure | Example | Fix |
+|---|---|---|
+| Invented room | "Mets le thermostat à 23 degrés" returns `room: kitchen` (1B and 3B) | room guardrail |
+| Example copied from the prompt | "Tell me a joke" returned `turn_on fan bedroom` with an early prompt | prompt rework, device guardrail |
+| Unmentioned device | "Réserve-moi une table au restaurant" returned `set_temperature thermostat 17` | device guardrail |
+| Wrong device | "Éteins la prise du salon" returned `fan` instead of `switch` | vocabulary in the prompt, device guardrail |
+| Invented number (live voice test) | the recognizer wrote "volume de la lumière de la cuisine"; the model returned `set_brightness 17`, copied from a prompt example, and the light was set | value guardrail |
 
-## 9. Limitations
+Strengths: fully local, no training, 100 % valid JSON, bilingual, simple to extend. Weaknesses: slow (4 to 10 s per command), small models invent information, word-list guardrails miss synonyms.
 
-- The test sets are small (60 and 20 commands), written by the authors, and the guardrails and vocabulary were adjusted after reading errors on these sets. The 100 % figures are therefore optimistic. The "model alone" figures are the most honest.
-- Guardrails rely on word lists. A synonym that is not listed (for example "le séjour") is not recognized, and a device word matched inside another word (for example "alumière" containing "lumière") can pass.
-- Speech recognition errors propagate. Whisper `base` is weak in French, and `small` is recommended.
-- The demo uses a mock Home Assistant server. The single-thermostat assumption removes the room requirement for the thermostat only.
-- Only three rooms and four device types are supported. Multiple commands in one sentence are not handled.
+## 8. Method in brief
 
+- **Schema:** `intent` (turn_on, turn_off, set_brightness, set_temperature, unknown), `device` (light, fan, thermostat, switch), `room` (living_room, bedroom, kitchen), `value`. Coherence rules reject impossible combinations.
+- **Generation, parsing, validation** are three separate steps: Llama writes JSON-like text, `json.loads` checks the syntax, Pydantic checks the meaning.
+- **Guardrails:** the room must come from words of the sentence; a device that is not in the sentence turns the command into `unknown`; a number that was not spoken is removed.
+- **Statuses:** `ok`, `need_room` (ask for the room), `unknown`, `error`. Nothing is executed unless the status is `ok`.
 
----
+## 9. Speech recognition and Home Assistant integration
 
-## 10. Speech recognition and Home Assistant integration
+- **Speech to text:** `stt/` records 16 kHz mono audio (`sounddevice`, `soundfile`, `numpy`) and transcribes it with Faster-Whisper. Mean transcription time without model loading: tiny 0.87 s, base 1.36 s, small 2.77 s.
+- **Home Assistant client:** `ha/client.py` maps a (device, room) pair to an entity ID, picks the service and calls the REST API with a bearer token.
+- **Mock server:** Docker Desktop with WSL2 did not run on our Windows setup (virtualization issues), so `ha/mock_server.py` simulates the Home Assistant REST API with six virtual devices on `http://localhost:8123`. It is a testing substitute, not a real Home Assistant deployment.
 
-This part handles the **beginning and final stages** of the voice-to-action pipeline: converting microphone audio into text and executing validated commands through the Home Assistant API.
+## 10. Limitations
 
-### 10.1 Speech-to-text: Faster-Whisper
+- Test sets are small (80 commands) and written by the authors; the guardrails and vocabulary were tuned after reading errors, so the 100 % figures are optimistic. The "model alone" figures are the most honest.
+- Guardrails rely on word lists: a synonym that is not listed is not recognized.
+- Speech recognition errors propagate to the NLU; Whisper `small` is recommended for French.
+- Mock Home Assistant, three rooms, four device types, one command per sentence.
 
-The speech recognition module captures the user's voice and converts it into text using Faster-Whisper.
+## 11. Division of work
 
-The implementation uses:
-
-| Component | Purpose |
+| Member | Responsibilities |
 |---|---|
-| `sounddevice` | Records audio from the microphone |
-| `soundfile` | Saves and handles WAV audio |
-| `numpy` | Processes audio arrays |
-| `faster-whisper` | Converts speech into text |
-| `time` | Measures transcription latency |
+| Amina Bouhmidi ([AminaMar](https://github.com/AminaMar)) | NLU, Llama 3.2 through Ollama, prompt, schema, guardrails, validation, evaluation, dashboard |
+| Nabila Labani ([labaninabila193-code](https://github.com/labaninabila193-code)) | Faster-Whisper, audio, Home Assistant client and mock server, `main.py` |
 
-Audio is recorded at **16 kHz, mono**, and passed to the Whisper model for transcription.
-
-The module exposes:
-
-```python
-from stt.listen import listen
-
-text, seconds_taken = listen(seconds=5, model="base")
-```
-
-Three model sizes were compared:
-
-| Model | Transcription time |
-|---|---:|
-| Tiny | 0.87 s |
-| Base | 1.36 s |
-| Small | 2.77 s |
-
-These measurements exclude model loading time.
-
-The Base model offers a reasonable balance between speed and resource usage, while Small requires more processing time.
-
-### 10.2 Home Assistant API client
-
-The `ha/client.py` module is responsible for communicating with the Home Assistant server.
-
-It receives a validated command from the NLU module and:
-
-1. Identifies the requested device and room.
-2. Maps the device-room pair to its corresponding entity ID.
-3. Selects the appropriate Home Assistant service.
-4. Sends an HTTP request using the REST API.
-5. Returns a success or failure result.
-
-Example entity mapping:
-
-```python
-ENTITY_MAP = {
-    ("light", "kitchen"): "light.kitchen_lights",
-    ("light", "bedroom"): "light.bed_light",
-    ("fan", "living_room"): "fan.living_room_fan"
-}
-```
-
-The client uses:
-
-- `GET` requests to retrieve device states.
-- `POST` requests to execute device actions.
-- Bearer-token authentication for API communication.
-- HTTP status codes to identify successful or failed requests.
-
-The client also checks whether the requested device exists in the mapping and whether required values are provided before executing an action.
-
-### 10.3 Simulated Home Assistant server
-
-We initially planned to run Home Assistant using Docker Desktop and WSL2.
-
-However, WSL2 encountered virtualization-related issues on our Windows environment, preventing Docker from running correctly.
-
-To continue development and testing, we implemented:
-
-`ha/mock_server.py`
-
-This simulated server reproduces the Home Assistant REST API endpoints and provides six virtual smart-home devices.
-
-It runs locally at:
-
-```text
-http://localhost:8123
-```
-
-The Python API client works with the simulated server, allowing us to test device states and execute commands without requiring a real Home Assistant installation.
-
-The mock server is a testing substitute, not a real Home Assistant deployment.
-
-### 10.4 Running the modules
-
-Start the simulated Home Assistant server:
-
-```powershell
-python ha/mock_server.py
-```
-
-Test speech recognition:
-
-```powershell
-python -m stt.listen
-```
-
-Test the API client:
-
-```powershell
-python ha/client.py
-```
-
-Run the complete voice-to-action pipeline:
-
-```powershell
-python main.py --text "Turn off the kitchen light"
-```
-
-### 10.5 Complete system integration
-
-The complete system combines both contributions:
-
-```text
-Microphone
-    |
-    v
-Faster-Whisper 
-    |
-    v
-Recognized text
-    |
-    v
-Llama 3.2 + NLU 
-    |
-    v
-Parsing + Guardrails + Pydantic
-    |
-    v
-Validated command
-    |
-    v
-Home Assistant API Client
-    |
-    v
-Simulated Home Assistant Server
-    |
-    v
-Device action + execution status
-```
-
-The separation of responsibilities allows the speech recognition, language understanding, validation and device execution modules to be developed and tested independently.
-## 11. Project report notes 
-
-### Scope
-This project adapts the task of Birkmose et al. (2025), "On-Device LLMs for Home Assistant" (WNUT 2025, https://aclanthology.org/2025.wnut-1.7/): a small language model running on CPU only turns a home request into a structured action. We do not repeat the paper's fine-tuning or quantization study. We use Llama 3.2 1B/3B through Ollama with a prompt, our own test sets (60 + 20 commands), and our guardrails as the proposed improvement. Our numbers are therefore not directly comparable with the paper's.
-
-### Where things are (course structure -> our files)
-| Course structure | Our file(s) |
-| --- | --- |
-| src/model.py | nlu/extractor.py, nlu/schema.py |
-| src/baseline_eval.py | tests/eval_nlu.py ("model alone" rows) |
-| src/amelioration.py | nlu/pipeline.py (room, device and value guardrails) |
-| configs/default.yaml | Settings are in the code: temperature 0 (no random seed needed), JSON mode, default model llama3.2:1b, Whisper size via --model |
-| notebooks/demo.ipynb | Not used. The live demo is `python web/app.py --model small` (http://127.0.0.1:5000) or `python main.py` |
-
-### Reproduce the tables
-    python -m tests.eval_nlu llama3.2:1b
-    python -m tests.eval_nlu llama3.2:3b
-    python -m tests.eval_nlu llama3.2:3b tests/nlu_dataset_new.json
-    python -m stt.transcribe
-
-## 12. Authors
-
-- [AminaMar](https://github.com/AminaMar)
-- [labaninabila193-code](https://github.com/labaninabila193-code)
+Commit counts per member are given in the report (`git shortlog -sn --all`).
