@@ -349,7 +349,6 @@ This project adapts the task of Birkmose et al. (2025), "On-Device LLMs for Home
 | src/amelioration.py | nlu/pipeline.py (room, device and value guardrails) |
 | configs/default.yaml | Settings are in the code: temperature 0 (no random seed needed), JSON mode, default model llama3.2:1b, Whisper size via --model |
 | notebooks/demo.ipynb | Not used. The live demo is `python web/app.py --model small` (http://127.0.0.1:5000) or `python main.py` |
-| results/metrics.csv | results/metrics.csv (tables of the report) |
 
 ### Reproduce the tables
     python -m tests.eval_nlu llama3.2:1b
