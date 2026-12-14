@@ -68,7 +68,7 @@ def stt_status():
 
 def ha_check():
     try:
-        r = requests.get(f"{ha_client.HA_URL}/api/", headers=ha_client.HEADERS, timeout=2)
+        r = requests.get(f"{ha_client.HA_URL}/api/", headers=ha_client.HEADERS, timeout=3)
         return {"reachable": r.status_code == 200, "status_code": r.status_code,
                 "message": "connected" if r.status_code == 200 else f"HTTP {r.status_code}"}
     except requests.RequestException as e:

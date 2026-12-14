@@ -6,6 +6,7 @@ OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "llama3.2:1b"
 
 
+
 def get_raw_json(text: str) -> str:
     payload = {
         "model": MODEL,
@@ -15,7 +16,7 @@ def get_raw_json(text: str) -> str:
         ],
         "format": "json",
         "stream": False,
-        "options": {"temperature": 0},
+        "options": {"temperature": 0,"seed": 42},
     }
     response = requests.post(OLLAMA_URL, json=payload, timeout=120)
     response.raise_for_status()

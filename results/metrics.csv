@@ -1,0 +1,13 @@
+dataset,n_commands_to_execute,n_negatives,model,configuration,command_accuracy_pct,safe_negatives_pct,dangerous_actions,json_valid_pct,latency_mean_s
+nlu_dataset (60 commands),40,20,llama3.2:1b,model alone,67.5,85,3,100,3.90
+nlu_dataset (60 commands),40,20,llama3.2:1b,+ room guardrail,80.0,90,2,100,3.90
+nlu_dataset (60 commands),40,20,llama3.2:1b,+ all guardrails (room/device/value),100.0,100,0,100,3.90
+nlu_dataset (60 commands),40,20,llama3.2:3b,model alone,77.5,95,1,100,6.57
+nlu_dataset (60 commands),40,20,llama3.2:3b,+ room guardrail,97.5,95,1,100,6.57
+nlu_dataset (60 commands),40,20,llama3.2:3b,+ all guardrails (room/device/value),100.0,100,0,100,6.57
+nlu_dataset_new (20 unseen),14,6,llama3.2:1b,model alone,64.3,100,0,100,4.03
+nlu_dataset_new (20 unseen),14,6,llama3.2:1b,+ room guardrail,85.7,100,0,100,4.03
+nlu_dataset_new (20 unseen),14,6,llama3.2:1b,+ all guardrails (room/device/value),100.0,100,0,100,4.03
+nlu_dataset_new (20 unseen),14,6,llama3.2:3b,model alone,78.6,100,0,100,7.71
+nlu_dataset_new (20 unseen),14,6,llama3.2:3b,+ room guardrail,100.0,100,0,100,7.71
+nlu_dataset_new (20 unseen),14,6,llama3.2:3b,+ all guardrails (room/device/value),100.0,100,0,100,7.71

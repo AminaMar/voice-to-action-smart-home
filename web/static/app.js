@@ -116,13 +116,19 @@
     if (up) refreshDevices(); else renderDevices();
   }
 
+  let healthInFlight = false;  // never stack health checks if the server is slow
+
   async function checkHealth() {
+    if (healthInFlight) return;
+    healthInFlight = true;
     try {
-      const { ok, data } = await api("/api/health", {}, 4000);
+      const { ok, data } = await api("/api/health", {}, 15000);
       if (!ok || !data) throw new Error("bad health answer");
       setBackend(true, data);
     } catch (e) {
       setBackend(false, null);
+    } finally {
+      healthInFlight = false;
     }
   }
 

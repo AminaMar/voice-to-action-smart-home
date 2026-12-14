@@ -1,0 +1,25 @@
+# Default configuration of the project (used by src/*.py).
+# Values marked [code] are fixed in nlu/extractor.py and listed here for reproducibility.
+
+seed: 42                  # [code] passed to Ollama as options.seed; also used to sample --limit subsets
+
+llm:
+  backend: ollama         # local server, no cloud
+  url: http://localhost:11434/api/chat      # [code]
+  default_model: llama3.2:1b                # read by src/model.py
+  compare_models: [llama3.2:1b, llama3.2:3b]
+  temperature: 0          # [code] greedy decoding, deterministic
+  json_mode: true         # [code] Ollama "format": "json"
+  keep_alive: 30m         # [code] keep the model in memory between commands
+
+datasets:
+  main: tests/nlu_dataset.json         # 60 commands (40 to execute, 20 negatives)
+  unseen: tests/nlu_dataset_new.json   # 20 commands (14 to execute, 6 negatives)
+
+speech:                   # used by main.py and web/app.py
+  whisper_model: small    # tiny | base | small
+  language: fr            # fr | en | auto
+  record_seconds: 5
+
+outputs:
+  metrics_csv: results/metrics.csv
