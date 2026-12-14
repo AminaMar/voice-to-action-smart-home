@@ -2,7 +2,7 @@
 
 Generative AI course, 5th-year engineering, 2026. Mini-project: paper reproduction and extension.
 
-**Paper:** R. Birkmose, N. M. Reece, E. H. Norvin, J. Bjerva, M. Zhang, *On-Device LLMs for Home Assistant: Dual Role in Intent Detection and Response Generation*, WNUT 2025, pp. 57-67. <https://aclanthology.org/2025.wnut-1.7/>
+**Related research paper (closest published work on the same task):** R. Birkmose, N. M. Reece, E. H. Norvin, J. Bjerva, M. Zhang, *On-Device LLMs for Home Assistant: Dual Role in Intent Detection and Response Generation*, WNUT 2025, pp. 57-67. <https://aclanthology.org/2025.wnut-1.7/>
 
 A voice command in English or French is turned into a validated smart-home action. Everything runs on the local machine, without any cloud AI service or external API.
 
@@ -25,7 +25,7 @@ The paper fine-tunes Qwen2.5 (0.5B and 1.5B) on a synthetic Home Assistant datas
 | Metric | exact JSON match on service and device; BERTScore for the text | exact match of the 4 fields; share of non-commands that cause no action; valid JSON rate |
 | Hardware | CPU only, 8 GB RAM, up to 4 cores | CPU only, 16 GB RAM, integrated graphics |
 | Time per query | 5.5 to 6.25 s (0.5B), 10.3 to 10.8 s (1.5B), 4 cores | 3.9 to 5.4 s (1B), 6.6 to 7.7 s (3B) |
-| Accuracy on human / unseen prompts | 84.0 % (0.5B), 86.4 % (1.5B) | 67.5 % (1B), 77.5 % (3B) model alone; 100 % with our guardrails |
+| Accuracy on human / unseen prompts | 84.0 % (0.5B), 86.4 % (1.5B) | 57.1 to 67.5 % (1B), 77.5 to 78.6 % (3B) model alone; 100 % with our guardrails |
 | Malformed or wrong output | listed as a limitation: "real-world usage may need fallback logic" | **our amelioration**: guardrails, validation and result statuses |
 
 **Not reproduced:** fine-tuning, the 4/8/16-bit quantization study, the BERTScore evaluation, response-text generation. We have no dedicated GPU (integrated Intel graphics), so fine-tuning was not feasible; prompting is the practical alternative on this machine.
@@ -33,6 +33,17 @@ The paper fine-tunes Qwen2.5 (0.5B and 1.5B) on a synthetic Home Assistant datas
 **Why the numbers are not directly comparable:** different models, different data, different output fields (we also check `room` and `value`), different test sets (ours are written by the authors).
 
 **Our amelioration (Section 5 of the report):** the paper notes that the system depends on structurally valid JSON. We observed that valid JSON can still be wrong (invented rooms, devices or numbers). We add code guardrails and Pydantic validation after the model.
+
+### 1b. The two references of the project description
+
+The project description names two references. Both are software projects, not research papers. We compared what each one claims with what we measured:
+
+| Reference | Claim | What we measured |
+|---|---|---|
+| Ollama (local inference) | serves quantized 1B to 3B models locally with a low memory footprint | `llama3.2:1b` is 1.3 GB and `llama3.2:3b` is 2.0 GB on disk (`ollama list`). Both run on a 16 GB machine without a GPU, at 3.9 to 5.4 s (1B) and 6.6 to 7.7 s (3B) per command. Resident memory of the Ollama process is given in the report |
+| Faster-Whisper (speech engine) | up to 4 times lower latency than the original Whisper (CTranslate2 backend) | transcription time per utterance on CPU, without model loading: tiny 0.87 s, base 1.36 s, small 2.77 s. We did not run the original Whisper, so the factor 4 is **not verified by us**. We record 5 s blocks and do not stream |
+
+The system follows the project description: Whisper for local speech recognition, Ollama with quantized Llama 3.2 1B and 3B for understanding, and the Home Assistant API for execution. We do not use a training dataset. We use two small evaluation sets (60 and 20 commands) written by the authors. The paper above is related work that gives a research baseline for the same task.
 
 ## 2. Repository structure
 
@@ -112,7 +123,7 @@ python web\app.py --model small                        # terminal 2, then open h
 python main.py --text "Turn off the kitchen light"     # without the microphone
 ```
 
-Latency depends on the machine load and the power mode: plug in the PC and disable battery saver before measuring.
+Latency depends on the machine load and the power mode: plug in the PC, disable battery saver and keep it awake before measuring (a laptop that suspends during a run inflates the mean). Results can differ by one command (7 points on 14) between environments.
 
 ## 6. Results
 
@@ -127,11 +138,11 @@ Latency depends on the machine load and the power mode: plug in the PC and disab
 | 3B | + room guardrail | 97.5 % | 95 % | 1 | 100 % |
 | 3B | + all guardrails | **100 %** | **100 %** | **0** | 100 % |
 
-**20 unseen commands** (14 to execute, 6 negatives): 1B 64.3 %, 85.7 %, **100 %**; 3B 78.6 %, 100 %, **100 %**; 0 dangerous actions in all configurations.
+**20 unseen commands** (14 to execute, 6 negatives): 1B 57.1 %, 78.6 %, **100 %**; 3B 78.6 %, 100 %, **100 %**; 0 dangerous actions in all configurations.
 
 **Latency** (model call only, warm model): 1B 3.9 to 5.4 s, 3B 6.6 to 7.7 s. First call after a pause: 30 to 40 s (model loading). With the guardrails both models reach the same accuracy, so the **1B is the default**.
 
-**Ablation:** without the guardrails the 1B reaches 67.5 % (64.3 % on the unseen commands); with them it reaches 100 %. This shows that the core component of our fix works. The room guardrail alone gives 80 % and 85.7 %.
+**Ablation:** without the guardrails the 1B reaches 67.5 % (57.1 % on the unseen commands); with them it reaches 100 %. This shows that the core component of our fix works. The room guardrail alone gives 80 % and 78.6 %.
 
 Accuracy means exact match of `intent`, `device`, `room` and `value`. A dangerous action is a non-command or invalid command that would reach Home Assistant.
 
@@ -172,6 +183,6 @@ Strengths: fully local, no training, 100 % valid JSON, bilingual, simple to exte
 | Member | Responsibilities |
 |---|---|
 | Amina Bouhmidi ([AminaMar](https://github.com/AminaMar)) | NLU, Llama 3.2 through Ollama, prompt, schema, guardrails, validation, evaluation, dashboard |
-| Nabila Labani ([labaninabila193-code](https://github.com/labaninabila193-code)) | Faster-Whisper, audio, Home Assistant client and mock server, `main.py` |
+| Nabila Labani ([labaninabila193-code](https://github.com/labaninabila193-code)) | Faster-Whisper, audio, Home Assistant client and mock server, `main.py`, report |
 
 Commit counts per member are given in the report (`git shortlog -sn --all`).
