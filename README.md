@@ -183,6 +183,6 @@ Strengths: fully local, no training, 100 % valid JSON, bilingual, simple to exte
 | Member | Responsibilities |
 |---|---|
 | Amina Bouhmidi ([AminaMar](https://github.com/AminaMar)) | NLU, Llama 3.2 through Ollama, prompt, schema, guardrails, validation, evaluation, dashboard |
-| Nabila Labani ([labaninabila193-code](https://github.com/labaninabila193-code)) | Faster-Whisper, audio, Home Assistant client and mock server, `main.py`, report |
+| Nabila Labani ([labaninabila193-code](https://github.com/labaninabila193-code)) | Faster-Whisper, audio, Home Assistant client and mock server, `main.py`|
 
 Commit counts per member are given in the report (`git shortlog -sn --all`).
